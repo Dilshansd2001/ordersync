@@ -53,7 +53,7 @@ const allowedOrigins = [
 ]
 
 const localhostPattern = /^https?:\/\/localhost:\d+$/
-const pagesDevPattern = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i
+const pagesDevPattern = /^https:\/\/(?:[a-z0-9-]+\.)+pages\.dev$/i
 
 // CORS configuration
 const corsOptions = {
