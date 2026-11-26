@@ -20,12 +20,12 @@ const { ensureSuperAdmin } = require('./utils/bootstrapSuperAdmin')
 const { errorHandler, notFound } = require('./middlewares/errorHandler')
 
 const app = express()
+
+// Normalize origins to prevent trailing slash mismatches
 const normalizeOrigin = (value = '') => {
   const trimmed = value.trim()
 
-  if (!trimmed) {
-    return ''
-  }
+  if (!trimmed) return ''
 
   try {
     return new URL(trimmed).origin
@@ -34,41 +34,64 @@ const normalizeOrigin = (value = '') => {
   }
 }
 
+// Allowed frontend origins
 const defaultAllowedOrigins = [
   'https://ordersync.lk',
   'https://www.ordersync.lk',
+  'https://ordersync-c6b.pages.dev',
   'http://localhost:5173',
   'http://localhost:5176',
   'http://localhost:3000',
 ]
 
-const allowedOrigins = [...new Set([...defaultAllowedOrigins, ...env.frontendUrls].map(normalizeOrigin).filter(Boolean))]
+const allowedOrigins = [
+  ...new Set(
+    [...defaultAllowedOrigins, ...(env.frontendUrls || [])]
+      .map(normalizeOrigin)
+      .filter(Boolean)
+  ),
+]
+
 const localhostPattern = /^https?:\/\/localhost:\d+$/
 const pagesDevPattern = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      const normalizedOrigin = normalizeOrigin(origin)
+// CORS configuration
+const corsOptions = {
+  origin: (origin, callback) => {
+    const normalizedOrigin = normalizeOrigin(origin)
 
-      if (
-        !origin ||
-        allowedOrigins.includes(normalizedOrigin) ||
-        localhostPattern.test(normalizedOrigin) ||
-        pagesDevPattern.test(normalizedOrigin)
-      ) {
-        return callback(null, true)
-      }
+    // Allow requests without Origin (server-to-server / health checks)
+    if (!origin) return callback(null, true)
 
-      return callback(new Error(`CORS blocked for origin: ${normalizedOrigin}`))
-    },
-    credentials: true,
-  })
-)
+    // Allow configured origins
+    if (
+      allowedOrigins.includes(normalizedOrigin) ||
+      localhostPattern.test(normalizedOrigin) ||
+      pagesDevPattern.test(normalizedOrigin)
+    ) {
+      return callback(null, true)
+    }
+
+    console.warn(`[CORS] Blocked origin: ${normalizedOrigin}`)
+    return callback(new Error(`CORS blocked for origin: ${normalizedOrigin}`))
+  },
+
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  optionsSuccessStatus: 204,
+  maxAge: 86400,
+}
+
+// Enable CORS before routes to handle OPTIONS preflight requests
+app.use(cors(corsOptions))
+
+// Middleware
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')))
 
+// Health check
 app.get('/', (req, res) => {
   res.status(200).json({
     success: true,
@@ -85,6 +108,7 @@ app.get('/health', (req, res) => {
   })
 })
 
+// API routes
 app.use('/api/auth', authRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/analytics', analyticsRoutes)
@@ -98,9 +122,11 @@ app.use('/api/sync', syncRoutes)
 app.use('/api/users', userRoutes)
 app.use('/api', apiRoutes)
 
+// Error handling
 app.use(notFound)
 app.use(errorHandler)
 
+// Start server
 app.listen(env.port, async () => {
   await connectDB()
   await ensureSuperAdmin({
